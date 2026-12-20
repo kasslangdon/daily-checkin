@@ -663,6 +663,7 @@ function renderInsights() {
 
   $("chart-title").textContent = `How your days have felt, last ${n} days`;
   drawMoodChart(days, ratings);
+  renderCalendar();
 
   // list view (table) for the chart
   const rows = days.slice().reverse().filter((d) => moodHistory[d]?.rating || moodHistory[d]?.feelings.length);
@@ -719,6 +720,63 @@ function renderInsights() {
   } else {
     box.innerHTML = `<h2>Self-care and your mood</h2><p class="note">Keep checking in. After a few days with and without a finished list, you'll see whether self-care days feel better.</p>`;
   }
+}
+
+// ---------- mood calendar ----------
+// Diverging scale: blues for good days, gray for okay, oranges for hard days (checked for color-blind separation).
+const CAL_COLORS = { 1: "#2c4f86", 2: "#6f8fc4", 3: "#bcc3cc", 4: "#d9834a", 5: "#b5452f" };
+let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
+let calSelected = null;
+
+$("cal-prev").onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1); calSelected = null; renderCalendar(); };
+$("cal-next").onclick = () => { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1); calSelected = null; renderCalendar(); };
+
+function renderCalendar() {
+  const y = calMonth.getFullYear(), m = calMonth.getMonth();
+  const today = ymd();
+  const now = new Date();
+  $("cal-title").textContent = calMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  $("cal-next").disabled = y === now.getFullYear() && m === now.getMonth();
+  const oldest = new Date(); oldest.setDate(oldest.getDate() - 180);
+  $("cal-prev").disabled = new Date(y, m, 1) <= new Date(oldest.getFullYear(), oldest.getMonth(), 1);
+
+  const grid = $("cal-grid");
+  grid.innerHTML = "";
+  const firstDow = new Date(y, m, 1).getDay();
+  for (let i = 0; i < firstDow; i++) { const b = document.createElement("span"); b.className = "cal-blank"; grid.appendChild(b); }
+  const daysIn = new Date(y, m + 1, 0).getDate();
+  const fullList = (d) => lastTotal > 0 && (weekCounts[d] || 0) >= lastTotal;
+
+  for (let dnum = 1; dnum <= daysIn; dnum++) {
+    const key = ymd(new Date(y, m, dnum));
+    const md = moodHistory[key];
+    const r = md?.rating;
+    const future = key > today;
+    const b = document.createElement("button");
+    b.className = "cal-day" + (r ? " rated" : "") + (r === 3 ? " light" : "") + (future ? " future" : "") +
+      (key === today ? " today" : "") + (key === calSelected ? " sel" : "");
+    if (r) b.style.background = CAL_COLORS[r];
+    b.textContent = dnum;
+    if (!future && fullList(key)) { const dot = document.createElement("span"); dot.className = "done-dot"; b.appendChild(dot); }
+    const label = fmtDay(key, { weekday: "long", month: "long", day: "numeric" });
+    b.setAttribute("aria-label", `${label}: ${r ? `${RATING_LABELS[r]} day` : "no check-in"}${fullList(key) ? ", list finished" : ""}`);
+    if (future) b.disabled = true;
+    else b.onclick = () => { calSelected = calSelected === key ? null : key; renderCalendar(); };
+    grid.appendChild(b);
+  }
+
+  $("cal-legend").innerHTML = [1, 2, 3, 4, 5].map((v) =>
+    `<span><i style="background:${CAL_COLORS[v]}"></i>${RATING_LABELS[v]}</span>`).join("") +
+    `<span class="dotkey"><i></i>List done</span>`;
+
+  const det = $("cal-detail");
+  if (!calSelected) { det.innerHTML = ""; return; }
+  const md = moodHistory[calSelected];
+  const when = esc(fmtDay(calSelected, { weekday: "long", month: "long", day: "numeric" }));
+  const listLine = fullList(calSelected) ? "Finished your self-care list." : (weekCounts[calSelected] ? `Checked off ${weekCounts[calSelected]} of ${lastTotal}.` : "No checklist items ticked.");
+  det.innerHTML = md && (md.rating || md.feelings.length)
+    ? `<b>${when}</b><br>${md.rating ? `${md.rating} · ${RATING_LABELS[md.rating]} day` : "No rating"}${md.feelings.length ? `<br>Feeling: ${esc(md.feelings.join(", "))}` : ""}<br><span class="note">${listLine}</span>`
+    : `<b>${when}</b><br>No mood check-in this day.<br><span class="note">${listLine}</span>`;
 }
 
 function drawMoodChart(days, ratings) {
