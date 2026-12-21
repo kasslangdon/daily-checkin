@@ -93,6 +93,9 @@ Deno.serve(async (req) => {
           await webpush.sendNotification(
             { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
             JSON.stringify(n),
+            // "high" urgency makes Android deliver right away instead of waiting
+            // until the phone wakes; TTL drops reminders that are over an hour stale.
+            { urgency: "high", TTL: 3600 },
           );
           sent++;
         } catch (e: any) {
