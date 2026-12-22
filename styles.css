@@ -69,6 +69,14 @@ p { margin: 0; }
 .edit-actions button { width: 38px; height: 38px; border-radius: 12px; border: 0; background: #fff; color: var(--blue); cursor: pointer; display: grid; place-items: center; }
 .empty { text-align: center; padding: 22px; color: var(--muted); background: var(--soft); border-radius: 20px; }
 
+.day-switch { display: flex; align-items: center; gap: 6px; margin: -4px 0 14px; }
+.day-switch > span { font-weight: 700; font-size: 15px; min-width: 110px; text-align: center; }
+.day-nav { width: 40px; height: 40px; border-radius: 20px; border: 0; background: var(--soft); color: var(--blue); display: grid; place-items: center; cursor: pointer; }
+.day-nav:disabled { opacity: .35; cursor: default; }
+.back-today { margin-left: auto; color: var(--blue); }
+.mood.past .faces, .mood.past .multi { }
+.cal-detail .btn { margin-top: 10px; }
+
 /* mood */
 .faces { display: flex; justify-content: space-between; padding: 0 2px; }
 .face { display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; padding: 0; cursor: pointer; font: 600 12px "Nunito Sans", sans-serif; color: var(--muted); }

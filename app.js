@@ -66,6 +66,8 @@ const FACES = {
   5: { bg: "#fbe4e0", fg: "#b5523b", mouth: "M8 17c1-2 2.4-3 4-3s3 1 4 3" },
 };
 let mood = { rating: null, feelings: [] };
+let moodDay = null;   // the day the mood check-in is showing (null = today)
+const MOOD_BACK_DAYS = 60;
 let moodHistory = {}; // day -> { rating, feelings }
 let lastTotal = 0;    // checkboxes on today's list
 let insightRange = 30;
@@ -178,6 +180,7 @@ function localStorageGet(k) { try { return localStorage.getItem(k); } catch { re
 function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
 
 async function load() {
+  await flushMood();
   const today = ymd();
   const weekStart = new Date();
   weekStart.setDate(weekStart.getDate() - 6);
@@ -193,8 +196,7 @@ async function load() {
   ]);
   moodHistory = {};
   for (const m of moods || []) moodHistory[m.day] = { rating: m.rating, feelings: m.feelings || [] };
-  const t = moodHistory[today];
-  mood = t ? { rating: t.rating, feelings: [...t.feelings] } : { rating: null, feelings: [] };
+  loadMoodFor(moodDay || today);
   if (sets?.[0]?.mood_time) $("mood-time").value = sets[0].mood_time;
   items = its || [];
   const all = comps || [];
@@ -354,7 +356,31 @@ function toggleFeeling(f, on) {
   renderMood(); saveMood();
 }
 
+function loadMoodFor(day) {
+  const t = moodHistory[day];
+  mood = t ? { rating: t.rating, feelings: [...t.feelings] } : { rating: null, feelings: [] };
+}
+const shiftDay = (key, n) => { const [y, m, d] = key.split("-").map(Number); return ymd(new Date(y, m - 1, d + n)); };
+function setMoodDay(day) {
+  flushMood();
+  moodDay = day === ymd() ? null : day;
+  loadMoodFor(day);
+  renderMood();
+}
+$("mood-prev").onclick = () => setMoodDay(shiftDay(moodDay || ymd(), -1));
+$("mood-next").onclick = () => setMoodDay(shiftDay(moodDay || ymd(), 1));
+$("mood-today").onclick = () => setMoodDay(ymd());
+
 function renderMood() {
+  const day = moodDay || ymd();
+  const isToday = day === ymd();
+  const isYesterday = day === shiftDay(ymd(), -1);
+  $("mood-title").textContent = isToday ? "How was today?" : isYesterday ? "How was yesterday?" : `How was ${fmtDay(day, { weekday: "long" })}?`;
+  $("mood-day-label").textContent = isToday ? "Today" : isYesterday ? "Yesterday" : fmtDay(day, { weekday: "short", month: "short", day: "numeric" });
+  $("mood-next").disabled = isToday;
+  $("mood-prev").disabled = day <= shiftDay(ymd(), -MOOD_BACK_DAYS);
+  $("mood-today").classList.toggle("hidden", isToday);
+  $("mood").classList.toggle("past", !isToday);
   // dropdown options (checkboxes, grouped)
   const groups = $("feel-groups");
   groups.innerHTML = "";
@@ -408,16 +434,26 @@ function renderMood() {
   $("mood-status").textContent = logged ? "Saved ✓" : "";
 }
 
+let pendingMood = null;
 function saveMood() {
-  moodHistory[ymd()] = { rating: mood.rating, feelings: [...mood.feelings] };
+  const day = moodDay || ymd();
+  moodHistory[day] = { rating: mood.rating, feelings: [...mood.feelings] };
+  pendingMood = { day, rating: mood.rating, feelings: [...mood.feelings] };
   clearTimeout(saveMood._t);
-  saveMood._t = setTimeout(async () => {
+  saveMood._t = setTimeout(flushMood, 400);
+}
+// Saves right away (used before switching days, so nothing is lost).
+async function flushMood() {
+  clearTimeout(saveMood._t);
+  if (!pendingMood) return;
+  const p = pendingMood; pendingMood = null;
+  {
     const { error } = await sb.from("mood_logs").upsert(
-      { user_id: user.id, day: ymd(), rating: mood.rating, feelings: mood.feelings, updated_at: new Date().toISOString() },
+      { user_id: user.id, day: p.day, rating: p.rating, feelings: p.feelings, updated_at: new Date().toISOString() },
       { onConflict: "user_id,day" },
     );
     if (error) toast("Couldn't save your mood — check your connection");
-  }, 400);
+  }
 }
 
 function setFeelPanel(open) {
@@ -777,6 +813,20 @@ function renderCalendar() {
   det.innerHTML = md && (md.rating || md.feelings.length)
     ? `<b>${when}</b><br>${md.rating ? `${md.rating} · ${RATING_LABELS[md.rating]} day` : "No rating"}${md.feelings.length ? `<br>Feeling: ${esc(md.feelings.join(", "))}` : ""}<br><span class="note">${listLine}</span>`
     : `<b>${when}</b><br>No mood check-in this day.<br><span class="note">${listLine}</span>`;
+  if (calSelected >= shiftDay(ymd(), -MOOD_BACK_DAYS)) {
+    const has = md && (md.rating || md.feelings.length);
+    const btn = document.createElement("button");
+    btn.className = "btn small primary";
+    btn.textContent = has ? "Edit this check-in" : "Add a check-in for this day";
+    const day = calSelected;
+    btn.onclick = () => {
+      setMoodDay(day);
+      show("today");
+      requestAnimationFrame(() => $("mood").scrollIntoView({ behavior: "smooth", block: "start" }));
+    };
+    det.appendChild(document.createElement("br"));
+    det.appendChild(btn);
+  }
 }
 
 function drawMoodChart(days, ratings) {
